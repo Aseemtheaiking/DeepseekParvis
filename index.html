@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JARVIS · Holographic Hand Control</title>
+
+    <!-- ===== STYLES ===== -->
+    <style>
+        /* --- Reset & Fullscreen --- */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0a0e1a;
+            overflow: hidden;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        /* --- Three.js Canvas takes full screen --- */
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* --- HUD Overlay (JARVIS style) --- */
+        #hud {
+            position: fixed;
+            top: 24px;
+            left: 28px;
+            z-index: 10;
+            color: #66fcf1;
+            text-shadow: 0 0 20px rgba(102, 252, 241, 0.3);
+            pointer-events: none;
+            user-select: none;
+        }
+        #hud h1 {
+            font-weight: 300;
+            font-size: 1.8rem;
+            letter-spacing: 6px;
+            text-transform: uppercase;
+            border-left: 3px solid #66fcf1;
+            padding-left: 18px;
+        }
+        #hud .sub {
+            font-size: 0.85rem;
+            letter-spacing: 2px;
+            opacity: 0.6;
+            margin-top: 6px;
+            padding-left: 21px;
+        }
+        #status-bar {
+            position: fixed;
+            bottom: 36px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            background: rgba(10, 14, 26, 0.65);
+            backdrop-filter: blur(12px);
+            padding: 12px 32px;
+            border-radius: 60px;
+            border: 1px solid rgba(102, 252, 241, 0.2);
+            color: #b0e0e6;
+            font-size: 0.9rem;
+            letter-spacing: 1px;
+            display: flex;
+            gap: 28px;
+            align-items: center;
+            pointer-events: none;
+            box-shadow: 0 4px 40px rgba(0, 0, 0, 0.6);
+        }
+        #status-bar .badge {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 8px;
+            background: #ff4d6d;
+            box-shadow: 0 0 16px #ff4d6d;
+            transition: 0.3s;
+        }
+        #status-bar .badge.active {
+            background: #66fcf1;
+            box-shadow: 0 0 24px #66fcf1;
+        }
+        .stat-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .stat-value {
+            font-weight: 600;
+            color: #66fcf1;
+            min-width: 20px;
+        }
+
+        /* --- Gesture hint (bottom right) --- */
+        #gesture-hint {
+            position: fixed;
+            bottom: 100px;
+            right: 32px;
+            z-index: 10;
+            color: #8ba8b0;
+            font-size: 0.75rem;
+            text-align: right;
+            letter-spacing: 0.5px;
+            line-height: 1.8;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 14px 22px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            backdrop-filter: blur(4px);
+            pointer-events: none;
+        }
+        #gesture-hint span {
+            color: #ffd166;
+        }
+
+        /* --- Video (hidden, used for tracking) --- */
+        #webcam-feed {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* --- Loading overlay --- */
+        #loading {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            background: #0a0e1a;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #66fcf1;
+            transition: opacity 1s ease;
+        }
+        #loading.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        #loading .spinner {
+            width: 48px;
+            height: 48px;
+            border: 3px solid rgba(102, 252, 241, 0.15);
+            border-top-color: #66fcf1;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 24px;
+        }
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+        #loading p {
+            font-weight: 300;
+            letter-spacing: 2px;
+            font-size: 1rem;
+            opacity: 0.7;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ===== LOADING SCREEN ===== -->
+    <div id="loading">
+        <div class="spinner"></div>
+        <p>INITIALIZING HOLOGRAPHIC HAND CONTROL</p>
+    </div>
+
+    <!-- ===== HUD ===== -->
+    <div id="hud">
+        <h1>✦ J.A.R.V.I.S</h1>
+        <div class="sub">Holographic Shape Conjuring · v2.0</div>
+    </div>
+
+    <!-- ===== STATUS BAR ===== -->
+    <div id="status-bar">
+        <div class="stat-item">
+            <span class="badge" id="handIndicator"></span>
+            <span>HAND</span>
+        </div>
+        <div class="stat-item">
+            <span>SHAPES</span>
+            <span class="stat-value" id="shapeCount">0</span>
+        </div>
+        <div class="stat-item">
+            <span>GESTURE</span>
+            <span class="stat-value" id="gestureLabel">—</span>
+        </div>
+    </div>
+
+    <!-- ===== GESTURE HINT ===== -->
+    <div id="gesture-hint">
+        <span>🖐</span> OPEN &nbsp;·&nbsp; summon floating shapes<br />
+        <span>🤏</span> PINCH &nbsp;·&nbsp; conjure a <span>crystal</span><br />
+        <span>✊</span> FIST &nbsp;·&nbsp; <span>explode</span> everything
+    </div>
+
+    <!-- ===== HIDDEN WEBCAM ===== -->
+    <video id="webcam-feed" playsinline></video>
+
+    <!-- ===== THREE.JS ===== -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
+    </script>
+
+    <!-- ===== MEDIAPIPE HANDS ===== -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous">
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous">
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous">
+    </script>
+
+    <!-- ===== MAIN APPLICATION ===== -->
+    <script>
+        // --------------------------------------------------------------
+        // 1. THREE.JS SCENE SETUP
+        // --------------------------------------------------------------
+        const container = document.createElement('div');
+        container.id = 'canvas-container';
+        document.body.prepend(container);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0e1a);
+
+        // Camera (perspective, matches webcam aspect)
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 0, 3.5);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        container.appendChild(renderer.domElement);
+
+        // ---- Lights ----
+        const ambientLight = new THREE.AmbientLight(0x224466, 0.4);
+        scene.add(ambientLight);
+
+        const mainLight = new THREE.DirectionalLight(0x66fcf1, 0.9);
+        mainLight.position.set(1, 2, 3);
+        mainLight.castShadow = true;
+        scene.add(mainLight);
+
+        const fillLight = new THREE.DirectionalLight(0xff6b9d, 0.5);
+        fillLight.position.set(-2, -1, 2);
+        scene.add(fillLight);
+
+        // A dynamic point light that follows the hand
+        const handLight = new THREE.PointLight(0x66fcf1, 1.8, 6);
+        handLight.position.set(0, 0, 0);
+        scene.add(handLight);
+
+        // ---- Holographic Grid (background) ----
+        const gridHelper = new THREE.GridHelper(8, 24, 0x66fcf1, 0x336699);
+        gridHelper.position.z = -2;
+        gridHelper.material.transparent = true;
+        gridHelper.material.opacity = 0.15;
+        scene.add(gridHelper);
+
+        // Particle starfield background
+        const starsGeo = new THREE.BufferGeometry();
+        const starCount = 1200;
+        const starPos = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount * 3; i++) {
+            starPos[i] = (Math.random() - 0.5) * 40;
+        }
+        starsGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const starMat = new THREE.PointsMaterial({ color: 0x88ccff, size: 0.03, transparent: true, opacity: 0.6 });
+        const stars = new THREE.Points(starsGeo, starMat);
+        stars.position.z = -10;
+        scene.add(stars);
+
+        // --------------------------------------------------------------
+        // 2. SHAPE MANAGEMENT
+        // --------------------------------------------------------------
+        const shapes = []; // { mesh, targetPos, velocity, scaleTarget, life, rotationSpeed }
+
+        // Shape factory: returns a random glowing geometric shape
+        function createShapeMesh() {
+            const colors = [0x66fcf1, 0xff6b9d, 0xffd166, 0x9b5de5, 0x00f5d4];
+            const color = colors[Math.floor(Math.random() * colors.length)];
+
+            let geometry;
+            const type = Math.random();
+            if (type < 0.25) geometry = new THREE.IcosahedronGeometry(0.12, 0);
+            else if (type < 0.50) geometry = new THREE.OctahedronGeometry(0.14);
+            else if (type < 0.75) geometry = new THREE.TorusKnotGeometry(0.1, 0.04, 64, 8);
+            else geometry = new THREE.DodecahedronGeometry(0.12);
+
+            const material = new THREE.MeshPhysicalMaterial({
+                color: color,
+                metalness: 0.2,
+                roughness: 0.15,
+                clearcoat: 0.8,
+                clearcoatRoughness: 0.2,
+                emissive: color,
+                emissiveIntensity: 0.5,
+                transparent: true,
+                opacity: 0.92,
+                envMapIntensity: 1.0,
+            });
+
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            // Start invisible (scale 0)
+            mesh.scale.set(0.001, 0.001, 0.001);
+            // Random initial rotation
+            mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+            return mesh;
+        }
+
+        function spawnShape(position, isCrystal = false) {
+            const mesh = createShapeMesh();
+            // If crystal, make it larger and more brilliant
+            if (isCrystal) {
+                mesh.scale.set(0.4, 0.4, 0.4);
+                mesh.material.emissiveIntensity = 1.2;
+                mesh.material.clearcoat = 1.0;
+                // Force a TorusKnot or Icosahedron for crystal
+                const geo = new THREE.TorusKnotGeometry(0.2, 0.08, 100, 16);
+                mesh.geometry.dispose();
+                mesh.geometry = geo;
+            }
+
+            mesh.position.copy(position);
+            scene.add(mesh);
+
+            const targetScale = isCrystal ? 0.55 : (0.25 + Math.random() * 0.2);
+            const obj = {
+                mesh: mesh,
+                targetPos: position.clone(),
+                velocity: new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.02,
+                    (Math.random() - 0.5) * 0.02,
+                    (Math.random() - 0.5) * 0.02
+                ),
+                scaleTarget: targetScale,
+                life: 1.0,
+                rotationSpeed: new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.04,
+                    (Math.random() - 0.5) * 0.04,
+                    (Math.random() - 0.5) * 0.04
+                ),
+                isCrystal: isCrystal,
+                // for "out of thin air" scaling
+                currentScale: 0.001,
+            };
+            shapes.push(obj);
+            updateShapeCounter();
+            return obj;
+        }
+
+        function removeShape(obj) {
+            scene.remove(obj.mesh);
+            obj.mesh.geometry.dispose();
+            obj.mesh.material.dispose();
+            const idx = shapes.indexOf(obj);
+            if (idx > -1) shapes.splice(idx, 1);
+            updateShapeCounter();
+        }
+
+        function updateShapeCounter() {
+            document.getElementById('shapeCount').textContent = shapes.length;
+        }
+
+        // --------------------------------------------------------------
+        // 3. GESTURE DETECTION (from landmarks)
+        // --------------------------------------------------------------
+        function getGesture(landmarks) {
+            // landmarks: array of 21, each {x,y,z}
+            const thumbTip = landmarks[4];
+            const indexTip = landmarks[8];
+            const middleTip = landmarks[12];
+            const ringTip = landmarks[16];
+            const pinkyTip = landmarks[20];
+            const wrist = landmarks[0];
+
+            // --- Pinch: distance thumb-index < 0.04 ---
+            const pinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y, thumbTip.z - indexTip.z);
+            if (pinchDist < 0.04) return 'PINCH';
+
+            // --- Fist: all fingertips close to wrist ---
+            const tips = [indexTip, middleTip, ringTip, pinkyTip];
+            let avgDist = 0;
+            for (const tip of tips) {
+                avgDist += Math.hypot(tip.x - wrist.x, tip.y - wrist.y, tip.z - wrist.z);
+            }
+            avgDist /= tips.length;
+            if (avgDist < 0.12) return 'FIST';
+
+            // --- Open hand (palm visible) ---
+            return 'OPEN';
+        }
+
+        // --------------------------------------------------------------
+        // 4. MEDIAPIPE PIPELINE
+        // --------------------------------------------------------------
+        const videoElement = document.getElementById('webcam-feed');
+        let handLandmarks = null;
+        let handGesture = '—';
+        let handPosition = new THREE.Vector3(0, 0, 0);
+        let handDetected = false;
+        let lastSpawnTime = 0;
+        let pinchSpawnCooldown = 0;
+
+        function onResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                handLandmarks = landmarks;
+                handDetected = true;
+
+                // Update hand position (wrist)
+                const w = landmarks[0];
+                const x = (w.x - 0.5) * 5.0;
+                const y = -(w.y - 0.5) * 3.8;
+                const z = (w.z * 2) - 0.5;
+                handPosition.set(x, y, z);
+                handLight.position.copy(handPosition);
+
+                // Gesture
+                handGesture = getGesture(landmarks);
+                document.getElementById('gestureLabel').textContent = handGesture;
+
+                // ---- GESTURE ACTIONS ----
+                const now = performance.now();
+
+                // OPEN: summon floating shapes periodically
+                if (handGesture === 'OPEN' && now - lastSpawnTime > 700) {
+                    const pos = handPosition.clone();
+                    pos.x += (Math.random() - 0.5) * 0.6;
+                    pos.y += (Math.random() - 0.5) * 0.6;
+                    pos.z += (Math.random() - 0.5) * 0.4;
+                    spawnShape(pos, false);
+                    lastSpawnTime = now;
+                }
+
+                // PINCH: conjure a brilliant crystal
+                if (handGesture === 'PINCH' && now - pinchSpawnCooldown > 1200) {
+                    const pos = handPosition.clone();
+                    pos.z += 0.1;
+                    spawnShape(pos, true);
+                    pinchSpawnCooldown = now;
+                    // also spawn a burst of tiny particles (just extra flair)
+                    for (let i = 0; i < 6; i++) {
+                        const p = handPosition.clone();
+                        p.x += (Math.random() - 0.5) * 0.5;
+                        p.y += (Math.random() - 0.5) * 0.5;
+                        p.z += (Math.random() - 0.5) * 0.3;
+                        const tiny = spawnShape(p, false);
+                        tiny.scaleTarget = 0.08;
+                        tiny.mesh.material.emissiveIntensity = 1.5;
+                        tiny.isCrystal = false;
+                        setTimeout(() => { if (shapes.includes(tiny)) removeShape(tiny); }, 1500);
+                    }
+                }
+
+                // FIST: explode all shapes away from hand
+                if (handGesture === 'FIST') {
+                    for (const obj of shapes) {
+                        const dir = obj.mesh.position.clone().sub(handPosition);
+                        const len = dir.length();
+                        if (len < 0.01) continue;
+                        const force = 0.08 / (len + 0.1);
+                        obj.velocity.add(dir.normalize().multiplyScalar(force * 1.5));
+                        // also push up slightly
+                        obj.velocity.y += 0.015;
+                    }
+                    // remove a random shape to keep performance tidy
+                    if (shapes.length > 25) {
+                        const toRemove = shapes[Math.floor(Math.random() * shapes.length)];
+                        if (toRemove && !toRemove.isCrystal) removeShape(toRemove);
+                    }
+                }
+
+            } else {
+                handDetected = false;
+                handGesture = '—';
+                document.getElementById('gestureLabel').textContent = '—';
+                handLight.position.set(0, 0, -10);
+            }
+
+            // Update status indicator
+            const badge = document.getElementById('handIndicator');
+            if (handDetected) {
+                badge.className = 'badge active';
+            } else {
+                badge.className = 'badge';
+            }
+        }
+
+        // ---- Initialize MediaPipe Hands ----
+        const hands = new Hands({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+            }
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.6,
+        });
+
+        hands.onResults(onResults);
+
+        // ---- Camera ----
+        const cameraUtils = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 640,
+            height: 480,
+        });
+        cameraUtils.start();
+
+        // --------------------------------------------------------------
+        // 5. ANIMATION LOOP (update shapes + render)
+        // --------------------------------------------------------------
+        const clock = new THREE.Clock();
+
+        function animate() {
+            const delta = clock.getDelta();
+            const time = clock.getElapsedTime();
+
+            // ---- Update shapes ----
+            for (let i = shapes.length - 1; i >= 0; i--) {
+                const obj = shapes[i];
+                const mesh = obj.mesh;
+
+                // "Out of thin air" scaling (ease-out bounce)
+                const scaleSpeed = 4.5;
+                const diffScale = obj.scaleTarget - obj.currentScale;
+                if (Math.abs(diffScale) > 0.001) {
+                    obj.currentScale += diffScale * Math.min(delta * scaleSpeed, 0.12);
+                } else {
+                    obj.currentScale = obj.scaleTarget;
+                }
+                const s = obj.currentScale;
+                mesh.scale.set(s, s, s);
+
+                // Movement toward target + floating drift
+                if (handDetected && !obj.isCrystal) {
+                    // Shapes gently follow the hand with some lag and randomness
+                    const followFactor = 0.008;
+                    const target = handPosition.clone();
+                    target.x += Math.sin(time * 0.5 + i) * 0.3;
+                    target.y += Math.cos(time * 0.7 + i * 0.5) * 0.25;
+                    target.z += Math.sin(time * 0.3 + i * 0.8) * 0.15;
+                    obj.targetPos.lerp(target, followFactor);
+                }
+
+                // Velocity damping and position update
+                obj.velocity.multiplyScalar(0.97);
+                obj.mesh.position.add(obj.velocity);
+
+                // Soft spring to target
+                const toTarget = obj.targetPos.clone().sub(obj.mesh.position);
+                obj.mesh.position.add(toTarget.multiplyScalar(Math.min(delta * 1.8, 0.1)));
+
+                // Rotation
+                mesh.rotation.x += obj.rotationSpeed.x * delta * 20;
+                mesh.rotation.y += obj.rotationSpeed.y * delta * 20;
+                mesh.rotation.z += obj.rotationSpeed.z * delta * 20;
+
+                // Life / fade (if too far, fade out)
+                const distFromHand = handDetected ? mesh.position.distanceTo(handPosition) : 0;
+                if (distFromHand > 3.5 && handDetected) {
+                    mesh.material.opacity = Math.max(0, 1 - (distFromHand - 3.5) / 1.5);
+                } else {
+                    mesh.material.opacity = 0.92;
+                }
+
+                // Remove if completely faded or too many
+                if (mesh.material.opacity < 0.02 || shapes.length > 120) {
+                    removeShape(obj);
+                }
+            }
+
+            // ---- Animate stars ----
+            stars.rotation.y += delta * 0.008;
+            gridHelper.rotation.z += delta * 0.01;
+
+            // ---- Render ----
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+
+        // --------------------------------------------------------------
+        // 6. RESIZE HANDLER
+        // --------------------------------------------------------------
+        window.addEventListener('resize', () => {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height);
+        });
+
+        // --------------------------------------------------------------
+        // 7. STARTUP & HIDE LOADING
+        // --------------------------------------------------------------
+        // Hide loading screen after a moment (camera takes time)
+        setTimeout(() => {
+            document.getElementById('loading').classList.add('hidden');
+        }, 1200);
+
+        // Kick off animation
+        animate();
+
+        // Small cleanup on page unload
+        window.addEventListener('beforeunload', () => {
+            renderer.dispose();
+            for (const obj of shapes) {
+                obj.mesh.geometry.dispose();
+                obj.mesh.material.dispose();
+            }
+        });
+
+        // --------------------------------------------------------------
+        // 8. CONSOLE WELCOME
+        // --------------------------------------------------------------
+        console.log('%c✦ J.A.R.V.I.S HAND CONTROL ACTIVE ✦', 'color: #66fcf1; font-size: 16px; font-weight: bold;');
+        console.log('%c🖐 Open hand → floating shapes  |  🤏 Pinch → crystal  |  ✊ Fist → explosion', 'color: #b0e0e6;');
+
+        console.log('%c⚠️  Make sure your camera is allowed. If shapes don\'t appear, try refreshing.', 'color: #ffd166;');
+    </script>
+</body>
+</html>
